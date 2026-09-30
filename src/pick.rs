@@ -28,7 +28,7 @@ pub struct Picked {
 pub fn pick(start: View, mut opts: Opts, title: &str) -> Option<Picked> {
     let mut view = start;
     let mut display = glow::Display::new();
-    let pixels = display.supported();
+    let pixels = display.real_pixels();
     // Where the crosshair is, from the top left of the chart, in dots or pixels.
     let mut cross: Option<(i32, i32)> = None;
 

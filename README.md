@@ -62,6 +62,10 @@ takes the star under the cross. The star nearest the crosshair is named
 in the footer as you move, with its magnitude, spectral type and
 distance in light years.
 
+`cargo run --release --example sky` asks for a latitude and a longitude
+and opens the picker on the sky over that place now. It is the sky on
+the [try page](https://isene.github.io/fe2o3/try/app.html?a=sky).
+
 ## What you get per star
 
 ```rust
