@@ -363,6 +363,9 @@ pub(crate) fn plot(
 /// and the magnitude limit that was shown.
 pub struct Picture {
     pub text: String,
+    /// The same names in pixels, for a caller that draws its own text
+    /// (a wallpaper has no terminal to print them on).
+    pub labels: Vec<Label>,
     pub canvas: glow::Canvas,
     /// `(index into stars(), pixel x, pixel y)` for every star drawn.
     pub placed: Vec<(usize, i32, i32)>,
@@ -550,6 +553,8 @@ pub fn picture(view: &View, opts: &Opts, bodies: &[Body], marks: &[Mark], x: u16
 
     let mut taken: Vec<(u16, u16, u16)> = Vec::new();
     let mut text = String::new();
+    let mut names = Vec::new();
+    let at = |col: u16, row: u16| ((col - x) as f64 * cell_w, (row - y) as f64 * cell_h);
     if let Projection::Horizon { .. } = view.proj {
         for (label, az) in [("N", 0.0f64), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
             let a = az.to_radians();
@@ -565,6 +570,8 @@ pub fn picture(view: &View, opts: &Opts, bodies: &[Body], marks: &[Mark], x: u16
             c.hole((row - y) as usize, (col - x) as usize, 1);
             text.push_str(&Cursor::at(col, row));
             text.push_str(&style::rgb(label, Some((255, 190, 90)), Some((0, 0, 0)), "b"));
+            let (lx, ly) = at(col, row);
+            names.push(Label { x: lx, y: ly, text: label.to_string(), rgb: (255, 190, 90), bold: true });
         }
     }
     for (col, row, label, rgb) in body_labels.into_iter().chain(dso_labels).chain(star_labels) {
@@ -578,9 +585,20 @@ pub fn picture(view: &View, opts: &Opts, bodies: &[Body], marks: &[Mark], x: u16
         // On black, whatever the pane behind the picture is painted.
         text.push_str(&Cursor::at(col, row));
         text.push_str(&style::rgb(&label, Some(rgb), Some((0, 0, 0)), ""));
+        let (lx, ly) = at(col, row);
+        names.push(Label { x: lx, y: ly, text: label, rgb, bold: false });
     }
 
-    Picture { text, canvas: c, placed, mag_shown, dso_placed }
+    Picture { text, labels: names, canvas: c, placed, mag_shown, dso_placed }
+}
+
+/// A name on the chart: the top left of its first cell, in pixels.
+pub struct Label {
+    pub x: f64,
+    pub y: f64,
+    pub text: String,
+    pub rgb: (u8, u8, u8),
+    pub bold: bool,
 }
 
 /// Brighten a pixel to at least `rgb` scaled by `k`: things that overlap
@@ -670,6 +688,10 @@ mod tests {
         assert!(p.text.contains("Vega") && p.text.contains("Arcturus"), "the bright stars are named: {}", p.text.replace('\x1b', "^"));
         let holes = p.canvas.rgba.chunks(4).filter(|px| px[3] == 0).count();
         assert!(holes > 0 && holes % 200 == 0, "{holes} transparent pixels, whole cells of 200");
+        // The same names come back in pixels, inside the picture.
+        let vega = p.labels.iter().find(|l| l.text == "Vega").expect("Vega as a label");
+        assert!(vega.x >= 0.0 && vega.x < 1000.0 && vega.y >= 0.0 && vega.y < 600.0, "Vega at {}, {}", vega.x, vega.y);
+        assert_eq!(p.labels.len(), p.text.matches("\x1b[38;2").count(), "one label per printed name");
         let lit = p.canvas.rgba.chunks(4).filter(|px| px[3] == 255 && px[0].max(px[1]).max(px[2]) > 40).count();
         assert!(lit > 2000, "only {lit} lit pixels");
         // Polaris sits near the middle, and its pixel is white-ish and bright.
