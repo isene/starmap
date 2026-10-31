@@ -32,11 +32,15 @@ pub struct Opts {
     pub rim: bool,
     /// The Messier and Caldwell objects, drawn at their size.
     pub dso: bool,
+    /// How far a star's colour is pushed from white: 1 is the true black
+    /// body, which the eye sees as nearly white on a small dot; 2 doubles
+    /// each colour's distance from white, so blue B and red M stars show.
+    pub tint: f64,
 }
 
 impl Default for Opts {
     fn default() -> Self {
-        Self { figures: true, names: true, mag: 6.5, rim: true, dso: false }
+        Self { figures: true, names: true, mag: 6.5, rim: true, dso: false, tint: 1.0 }
     }
 }
 
@@ -262,7 +266,7 @@ pub(crate) fn plot(
         if !in_frame(p) {
             continue;
         }
-        let rgb = star_rgb(s);
+        let rgb = tinted(star_rgb(s), opts.tint);
         if s.mag < 1.0 {
             canvas.disc(p.0, p.1, 1, rgb, 10.0 - s.mag);
         } else {
@@ -503,7 +507,7 @@ pub fn picture(view: &View, opts: &Opts, bodies: &[Body], marks: &[Mark], x: u16
     let mut star_labels: Vec<(u16, u16, String, (u8, u8, u8))> = Vec::new();
     for &(i, p) in shown.iter().rev() {
         let s = &stars()[i];
-        let rgb = teff_rgb(star_teff(s));
+        let rgb = tinted(teff_rgb(star_teff(s)), opts.tint);
         let fade = (1.0 - 0.10 * (s.mag - mag_shown + 3.0).max(0.0)).clamp(0.5, 1.0);
         let rgb = ((rgb.0 as f64 * fade) as u8, (rgb.1 as f64 * fade) as u8, (rgb.2 as f64 * fade) as u8);
         let radius = (unit * (0.20 + 0.12 * (mag_shown - s.mag))).min(unit * 1.6);
@@ -617,6 +621,14 @@ fn lift(c: &mut glow::Canvas, x: i64, y: i64, rgb: (u8, u8, u8), k: f64) {
     c.rgba[o + 3] = 255;
 }
 
+/// The colour pushed `k` times as far from white as it is, the brightest
+/// channel kept where it was.
+fn tinted(rgb: (u8, u8, u8), k: f64) -> (u8, u8, u8) {
+    let m = rgb.0.max(rgb.1).max(rgb.2) as f64;
+    let f = |v: u8| (m - (m - v as f64) * k).clamp(0.0, 255.0) as u8;
+    (f(rgb.0), f(rgb.1), f(rgb.2))
+}
+
 /// A soft-edged disc, with a faint glow around it when `bright`.
 fn blob(c: &mut glow::Canvas, p: (f64, f64), r: f64, rgb: (u8, u8, u8), bright: bool) {
     let reach = if bright { r * 2.4 } else { r + 1.0 };
@@ -657,6 +669,16 @@ fn ring(c: &mut glow::Canvas, cx: f64, cy: f64, r: f64, thick: f64, rgb: (u8, u8
 mod tests {
     use super::*;
     use crate::proj::Projection;
+
+    #[test]
+    fn a_tint_pushes_star_colours_from_white_and_keeps_the_brightest() {
+        let b = teff_rgb(15000.0);
+        assert_eq!(tinted(b, 1.0), b);
+        let t = tinted(b, 2.0);
+        assert_eq!(t.2, b.2);
+        assert!(t.0 < b.0 && t.1 < b.1, "{b:?} -> {t:?}");
+        assert_eq!(tinted((255, 255, 255), 3.0), (255, 255, 255));
+    }
 
     #[test]
     fn draws_something_and_places_stars() {

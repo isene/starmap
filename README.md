@@ -114,6 +114,13 @@ closer in, more are, and then with their common names.
 
 `starmap::dsos()` gives the list, for a caller that wants to look one up.
 
+## Star colours
+
+A star is drawn in the colour of a black body at its temperature, which
+on a small dot looks nearly white. `Opts { tint: 2.0, .. }` pushes each
+colour twice as far from white, so the blue B stars and the red M stars
+show. The default, 1.0, is the true colour.
+
 ## Marks
 
 `panel_marked` and `panel_pixels_marked` take a slice of `Mark` and draw
