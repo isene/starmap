@@ -134,7 +134,7 @@ pub fn pick(start: View, mut opts: Opts, title: &str) -> Option<Picked> {
         print!("{}", Cursor::hide_seq());
         std::io::stdout().flush().ok();
 
-        let Some(key) = Input::getchr(None) else { continue };
+        let Some(key) = Input::without_wake(|| Input::getchr(None)) else { continue };
         // Moving: the crosshair walks until it reaches the edge, then the
         // sky slides under it instead.
         let walk = |dx: i32, dy: i32, cross: &mut Option<(i32, i32)>, view: &mut View| {
