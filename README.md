@@ -66,6 +66,39 @@ distance in light years.
 and opens the picker on the sky over that place now. It is the sky on
 the [try page](https://isene.github.io/fe2o3/try/app.html?a=sky).
 
+```
+sky [--at LAT,LON] [--find TEXT]
+sky --png FILE [--at LAT,LON] [--find TEXT] [--size 120x50]
+```
+
+`--at 59.91,10.75` skips the question. `--find orion` opens the chart
+centred on a star or a constellation, zoomed to it, over Oslo unless
+`--at` says where. If it is below the horizon now, the chart shows the
+sky at the hour it stands highest; if it never rises there, the map of
+its half of the sky. If nothing matches, sky asks for the place as usual.
+
+`--png FILE` writes that chart to a PNG file and exits, with no
+terminal needed. The size is in character cells of 10 by 20 pixels, so
+`--size 160x45` gives 1600 by 900. A star found is ringed, as the
+picker rings the star under its crosshair; the names, which are text in
+a terminal, are left out.
+
+## Finding a star or a constellation
+
+```rust
+let f = starmap::find("orion").unwrap();   // or "Sirius", "Ori", "bootes"
+let mut v = View::new(Projection::Hemisphere { north: f.dec >= 0.0 });
+v.pan = v.place(f.ra, f.dec).unwrap();
+```
+
+`find` knows the 88 constellations by name and by their three letters,
+and the 334 stars with a proper name. Case and accents do not matter.
+An exact name wins, then a name that starts with the text, then one
+that holds it; at each step the constellations come first, then the
+stars, brightest first. It gives the middle of the thing, how far its
+figure reaches in degrees (0 for a star), and the star's index in
+`stars()`.
+
 ## What you get per star
 
 ```rust

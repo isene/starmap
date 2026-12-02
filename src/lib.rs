@@ -214,6 +214,88 @@ pub struct Figure {
     pub pts: Vec<(f64, f64)>,
 }
 
+/// The 88 constellations: IAU abbreviation and name.
+const CONSTELLATIONS: [(&str, &str); 88] = [
+    ("And", "Andromeda"), ("Ant", "Antlia"), ("Aps", "Apus"), ("Aql", "Aquila"), ("Aqr", "Aquarius"),
+    ("Ara", "Ara"), ("Ari", "Aries"), ("Aur", "Auriga"), ("Boo", "Boötes"), ("Cae", "Caelum"),
+    ("Cam", "Camelopardalis"), ("Cap", "Capricornus"), ("Car", "Carina"), ("Cas", "Cassiopeia"), ("Cen", "Centaurus"),
+    ("Cep", "Cepheus"), ("Cet", "Cetus"), ("Cha", "Chamaeleon"), ("Cir", "Circinus"), ("CMa", "Canis Major"),
+    ("CMi", "Canis Minor"), ("Cnc", "Cancer"), ("Col", "Columba"), ("Com", "Coma Berenices"), ("CrA", "Corona Australis"),
+    ("CrB", "Corona Borealis"), ("Crt", "Crater"), ("Cru", "Crux"), ("Crv", "Corvus"), ("CVn", "Canes Venatici"),
+    ("Cyg", "Cygnus"), ("Del", "Delphinus"), ("Dor", "Dorado"), ("Dra", "Draco"), ("Equ", "Equuleus"),
+    ("Eri", "Eridanus"), ("For", "Fornax"), ("Gem", "Gemini"), ("Gru", "Grus"), ("Her", "Hercules"),
+    ("Hor", "Horologium"), ("Hya", "Hydra"), ("Hyi", "Hydrus"), ("Ind", "Indus"), ("Lac", "Lacerta"),
+    ("Leo", "Leo"), ("Lep", "Lepus"), ("Lib", "Libra"), ("LMi", "Leo Minor"), ("Lup", "Lupus"),
+    ("Lyn", "Lynx"), ("Lyr", "Lyra"), ("Men", "Mensa"), ("Mic", "Microscopium"), ("Mon", "Monoceros"),
+    ("Mus", "Musca"), ("Nor", "Norma"), ("Oct", "Octans"), ("Oph", "Ophiuchus"), ("Ori", "Orion"),
+    ("Pav", "Pavo"), ("Peg", "Pegasus"), ("Per", "Perseus"), ("Phe", "Phoenix"), ("Pic", "Pictor"),
+    ("PsA", "Piscis Austrinus"), ("Psc", "Pisces"), ("Pup", "Puppis"), ("Pyx", "Pyxis"), ("Ret", "Reticulum"),
+    ("Scl", "Sculptor"), ("Sco", "Scorpius"), ("Sct", "Scutum"), ("Ser", "Serpens"), ("Sex", "Sextans"),
+    ("Sge", "Sagitta"), ("Sgr", "Sagittarius"), ("Tau", "Taurus"), ("Tel", "Telescopium"), ("TrA", "Triangulum Australe"),
+    ("Tri", "Triangulum"), ("Tuc", "Tucana"), ("UMa", "Ursa Major"), ("UMi", "Ursa Minor"), ("Vel", "Vela"),
+    ("Vir", "Virgo"), ("Vol", "Volans"), ("Vul", "Vulpecula"),
+];
+
+/// What [`find`] found: a constellation or a named star.
+#[derive(Debug, Clone)]
+pub struct Found {
+    /// The name as the tables spell it: `Orion`, `Sirius`.
+    pub name: &'static str,
+    /// The middle of it, J2000 degrees.
+    pub ra: f64,
+    pub dec: f64,
+    /// How far its figure reaches from the middle, in degrees; 0 for a star.
+    pub radius_deg: f64,
+    /// Its index in [`stars`], when it is a star.
+    pub star: Option<usize>,
+}
+
+/// A constellation or a named star by name. Case and accents do not
+/// matter. An exact name wins, then a constellation's three letters
+/// (`Ori`), then a name that starts with the text, then one that holds
+/// it; at each step the constellations come first, then the stars,
+/// brightest first.
+pub fn find(query: &str) -> Option<Found> {
+    let fold = |s: &str| s.to_lowercase().replace('ö', "o");
+    let q = fold(query.trim());
+    if q.is_empty() {
+        return None;
+    }
+    let named: Vec<(&'static str, Option<usize>)> = CONSTELLATIONS
+        .iter()
+        .map(|&(_, n)| (n, None))
+        .chain(stars().iter().enumerate().filter(|(_, s)| !s.name.is_empty()).map(|(i, s)| (s.name, Some(i))))
+        .collect();
+    let folded: Vec<String> = named.iter().map(|(n, _)| fold(n)).collect();
+    let i = folded
+        .iter()
+        .position(|n| *n == q)
+        .or_else(|| CONSTELLATIONS.iter().position(|(a, _)| a.to_lowercase() == q))
+        .or_else(|| folded.iter().position(|n| n.starts_with(&q)))
+        .or_else(|| folded.iter().position(|n| n.contains(&q)))?;
+    let (name, star) = named[i];
+    if let Some(s) = star {
+        let st = &stars()[s];
+        return Some(Found { name, ra: st.ra, dec: st.dec, radius_deg: 0.0, star });
+    }
+    // A constellation: the middle of its figure, as the mean of its points
+    // on the sphere so one across RA 0 stays whole, and its reach.
+    let abbr = CONSTELLATIONS[i].0;
+    let pts: Vec<(f64, f64)> = figures().iter().filter(|f| f.abbr == abbr).flat_map(|f| f.pts.iter().copied()).collect();
+    let v = pts.iter().fold([0.0f64; 3], |v, &(ra, dec)| {
+        let (r, d) = (ra.to_radians(), dec.to_radians());
+        [v[0] + d.cos() * r.cos(), v[1] + d.cos() * r.sin(), v[2] + d.sin()]
+    });
+    let ra = v[1].atan2(v[0]).to_degrees().rem_euclid(360.0);
+    let dec = v[2].atan2(v[0].hypot(v[1])).to_degrees();
+    let apart = |(r, d): (f64, f64)| {
+        let (d0, d1, dr) = (dec.to_radians(), d.to_radians(), (r - ra).to_radians());
+        (d0.sin() * d1.sin() + d0.cos() * d1.cos() * dr.cos()).clamp(-1.0, 1.0).acos().to_degrees()
+    };
+    let radius_deg = pts.iter().map(|&p| apart(p)).fold(0.0, f64::max);
+    Some(Found { name, ra, dec, radius_deg, star: None })
+}
+
 /// Every catalogue star, brightest first. Parsed once, on first call.
 pub fn stars() -> &'static [Star] {
     &catalog().0
@@ -466,6 +548,25 @@ mod tests {
         assert_eq!(sirius.hip, 32349);
         let nameless = stars().iter().find(|s| s.name.is_empty() && s.hd > 0).unwrap();
         assert!(nameless.label().starts_with("HD "));
+    }
+
+    #[test]
+    fn find_knows_stars_and_constellations() {
+        let orion = find("orion").unwrap();
+        assert_eq!((orion.name, orion.star), ("Orion", None));
+        assert!((75.0..95.0).contains(&orion.ra) && (-5.0..15.0).contains(&orion.dec), "{orion:?}");
+        assert!((10.0..25.0).contains(&orion.radius_deg), "{orion:?}");
+        let sirius = find("SIRIUS").unwrap();
+        assert_eq!(stars()[sirius.star.unwrap()].name, "Sirius");
+        assert_eq!(find("Betelgeuse").unwrap().name, "Betelgeuse");
+        assert_eq!(find("polaris").unwrap().name, "Polaris");
+        assert_eq!(find("Ori").unwrap().name, "Orion");
+        assert_eq!(find("bootes").unwrap().name, "Boötes");
+        assert_eq!(find("Ursa").unwrap().name, "Ursa Major");
+        // Pisces straddles RA 0, so its middle must not land half a sky away.
+        let psc = find("pisces").unwrap();
+        assert!(psc.ra < 30.0 || psc.ra > 330.0, "{psc:?}");
+        assert!(find("no such star").is_none() && find("  ").is_none());
     }
 
     #[test]
